@@ -44,14 +44,16 @@ function formatDate(iso: string): string {
 }
 
 export async function generate(groups: DayGroup[], output: string, onProgress?: (percent: number) => void): Promise<void> {
-  const sizePromises: Promise<{ thumb: string; preview: string }>[] = []
-  for (const group of groups) {
-    for (const photo of group.photos) {
-      sizePromises.push(imageSizes(photo.filePath))
+  const allPhotos = groups.flatMap((g) => g.photos)
+  const sizes: { thumb: string; preview: string }[] = []
+  for (let i = 0; i < allPhotos.length; i++) {
+    try {
+      sizes.push(await imageSizes(allPhotos[i].filePath))
+    } catch {
+      sizes.push({ thumb: "", preview: "" })
     }
+    onProgress?.(Math.round(((i + 1) / allPhotos.length) * 100))
   }
-  onProgress?.(50)
-  const sizes = await Promise.all(sizePromises)
 
   let imgIndex = 0
   const groupsWithImages = groups.map((group) => ({

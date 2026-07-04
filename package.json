@@ -3,11 +3,10 @@
   "version": "1.0.0",
   "description": "CLI tool to generate travel photo memory map from EXIF GPS data",
   "type": "module",
-  "main": "electron/main.cjs",
   "scripts": {
     "start": "npx tsx src/index.ts",
     "serve": "npx tsx src/index.ts --serve",
-    "electron": "electron .",
+    "tauri": "cargo tauri",
     "typecheck": "tsc --noEmit"
   },
   "keywords": [
@@ -25,7 +24,6 @@
   },
   "devDependencies": {
     "@types/node": "^26.1.0",
-    "electron": "^43.0.0",
     "tsx": "^4.23.0",
     "typescript": "^6.0.3"
   }

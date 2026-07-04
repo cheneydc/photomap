@@ -2,7 +2,6 @@ node_modules/
 dist/
 *.html
 !src/**/*.html
-electron/icon.iconset/
-*.command
-PhotoMap.app/
+src-tauri/target/
+src-tauri/icons/icon.iconset/
 .DS_Store

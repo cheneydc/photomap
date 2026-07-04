@@ -98,6 +98,17 @@ async function handleAPI(req: IncomingMessage, res: ServerResponse) {
     return
   }
 
+  if (req.method === "GET" && url.pathname === "/open-journal") {
+    const file = url.searchParams.get("file")
+    if (file) {
+      const fullPath = join(JOURNALS_DIR, file)
+      execSync(`open "${fullPath}"`)
+    }
+    res.writeHead(200)
+    res.end("ok")
+    return
+  }
+
   if (req.method === "POST" && url.pathname === "/cancel") {
     if (currentChild) {
       currentChild.kill()
@@ -689,7 +700,7 @@ async function loadJournals() {
 }
 
 function openJournal(file) {
-  window.open('file://' + encodeURI('${JOURNALS_DIR}/' + file));
+  fetch('/open-journal?file=' + encodeURIComponent(file));
 }
 
 journalsEl.addEventListener('click', function(e) {

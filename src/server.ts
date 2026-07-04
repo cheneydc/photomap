@@ -424,6 +424,21 @@ async function pickDir() {
   }
 }
 
+function saveAiConfig() {
+  localStorage.setItem('aiEndpoint', document.getElementById('aiEndpoint').value.trim());
+  localStorage.setItem('aiModel', document.getElementById('aiModel').value.trim());
+  localStorage.setItem('aiKey', document.getElementById('aiKey').value);
+}
+
+function loadAiConfig() {
+  const ep = localStorage.getItem('aiEndpoint');
+  const model = localStorage.getItem('aiModel');
+  const key = localStorage.getItem('aiKey');
+  if (ep) document.getElementById('aiEndpoint').value = ep;
+  if (model) document.getElementById('aiModel').value = model;
+  if (key) document.getElementById('aiKey').value = key;
+}
+
 async function testAI() {
   const endpoint = document.getElementById('aiEndpoint').value.trim();
   const model = document.getElementById('aiModel').value.trim();
@@ -436,6 +451,8 @@ async function testAI() {
     resultEl.style.color = '#BF6B6B';
     return;
   }
+
+  saveAiConfig();
 
   btn.disabled = true;
   btn.textContent = '...';
@@ -467,6 +484,8 @@ async function testAI() {
 async function generate() {
   const dir = document.getElementById('dir').value.trim();
   if (!dir) { log(t('enterDir'), 'error'); return; }
+
+  saveAiConfig();
 
   btn.disabled = true;
   btn.textContent = t('generating');
@@ -578,6 +597,7 @@ document.addEventListener('keydown', function(e) {
 });
 
 applyLang();
+loadAiConfig();
 loadJournals();
 </script>
 </body>

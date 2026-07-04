@@ -2,3 +2,6 @@ node_modules/
 dist/
 *.html
 !src/**/*.html
+electron/icon.iconset/
+*.command
+PhotoMap.app/

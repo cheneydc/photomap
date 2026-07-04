@@ -45,6 +45,7 @@ async function createWindow() {
     minHeight: 600,
     title: "PhotoMap",
     backgroundColor: "#0F0F12",
+    icon: path.join(__dirname, "icon.icns"),
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,

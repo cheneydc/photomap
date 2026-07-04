@@ -328,7 +328,7 @@ async function loadJournals() {
     const thumbs = j.thumbnails.filter(Boolean).map((t, i) =>
       '<img src="' + t + '" style="z-index:' + (3 - i) + '" />'
     ).join('');
-    return '<div class="journal-card" onclick="openJournal(\'' + j.file.replace(/'/g, "\\\\'") + '\')">' +
+    return '<div class="journal-card" data-file="' + j.file.replace(/"/g, '&quot;') + '">' +
       '<div class="journal-stack">' + thumbs + '</div>' +
       '<div class="journal-label">' + j.label + '</div></div>';
   }).join('');
@@ -337,6 +337,11 @@ async function loadJournals() {
 function openJournal(file) {
   window.open('file://' + encodeURI('${JOURNALS_DIR}/' + file));
 }
+
+journalsEl.addEventListener('click', function(e) {
+  const card = e.target.closest('.journal-card');
+  if (card) openJournal(card.dataset.file);
+});
 
 document.addEventListener('keydown', function(e) {
   if ((e.metaKey || e.ctrlKey) && e.key === 'o') { e.preventDefault(); openDir(); }

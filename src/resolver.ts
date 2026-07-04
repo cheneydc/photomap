@@ -89,6 +89,30 @@ async function callAI(base64: string, mime: string, config: AiConfig): Promise<{
   return JSON.parse(jsonMatch[0])
 }
 
+export async function testConnection(config: AiConfig): Promise<{ ok: boolean; error?: string }> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" }
+  if (config.apiKey) headers["Authorization"] = `Bearer ${config.apiKey}`
+
+  try {
+    const res = await fetch(config.endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        model: config.model,
+        messages: [{ role: "user", content: "Reply with only the word: OK" }],
+        max_tokens: 10,
+      }),
+    })
+    if (!res.ok) {
+      const text = await res.text()
+      return { ok: false, error: `HTTP ${res.status}: ${text.slice(0, 200)}` }
+    }
+    return { ok: true }
+  } catch (err) {
+    return { ok: false, error: String(err) }
+  }
+}
+
 export async function resolve(photos: Photo[], config: AiConfig, onProgress?: (current: number, total: number) => void): Promise<Photo[]> {
   const cache = await loadCache()
   const results: Photo[] = []

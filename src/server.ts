@@ -4,6 +4,7 @@ import { execSync } from "node:child_process"
 import { platform } from "node:os"
 import { JOURNALS_DIR, runPipeline } from "./index.js"
 import type { AiConfig } from "./resolver.js"
+import { testConnection } from "./resolver.js"
 
 function openDir() {
   const cmd = platform() === "darwin" ? "open" : "xdg-open"
@@ -57,6 +58,19 @@ async function handleAPI(req: IncomingMessage, res: ServerResponse) {
       res.writeHead(200, { "Content-Type": "application/json" })
       res.end(JSON.stringify({ path: null }))
     })
+    return
+  }
+
+  if (req.method === "POST" && url.pathname === "/test-ai") {
+    const body = JSON.parse(await parseBody(req))
+    const config: AiConfig = {
+      endpoint: body.endpoint,
+      model: body.model,
+      apiKey: body.apiKey || undefined,
+    }
+    const result = await testConnection(config)
+    res.writeHead(200, { "Content-Type": "application/json" })
+    res.end(JSON.stringify(result))
     return
   }
 
@@ -269,9 +283,13 @@ function serveHTML(res: ServerResponse) {
     <label data-i18n="model">Model</label>
     <input id="aiModel" type="text" placeholder="gpt-4o-mini" />
   </div>
-  <div class="field">
+  <div class="field" style="grid-column:1/-1">
     <label data-i18n="apiKey">API Key (optional)</label>
-    <input id="aiKey" type="password" placeholder="sk-... or leave empty" />
+    <div style="display:flex;gap:0.5rem">
+      <input id="aiKey" type="password" placeholder="sk-... or leave empty" style="flex:1" />
+      <button id="testAiBtn" onclick="testAI()" style="flex-shrink:0;padding:0.625rem 0.75rem;background:var(--surface);border:1px solid var(--border);border-radius:0.5rem;color:var(--muted);cursor:pointer;font-size:0.75rem;font-family:var(--mono);transition:all 0.2s;white-space:nowrap">Test</button>
+    </div>
+    <div id="testAiResult" style="font-size:0.6875rem;margin-top:0.25rem;font-family:var(--mono)"></div>
   </div>
 </div>
 
@@ -319,6 +337,9 @@ const i18n = {
     done: '✅ 已生成',
     error: '❌',
     enterDir: '请输入照片目录',
+    testAi: '测试',
+    testAiConnected: '连接成功',
+    testAiMissing: '请填写 API Endpoint 和 Model',
   },
   en: {
     subtitle: 'Travel Photo Memory Map Generator',
@@ -343,6 +364,9 @@ const i18n = {
     done: '✅ Generated',
     error: '❌',
     enterDir: 'Please enter a photo directory.',
+    testAi: 'Test',
+    testAiConnected: 'Connected',
+    testAiMissing: 'Please fill in API Endpoint and Model',
   }
 };
 
@@ -398,6 +422,46 @@ async function pickDir() {
   } catch {
     log(t('error') + ' Directory picker unavailable. Please type the path manually.', 'error');
   }
+}
+
+async function testAI() {
+  const endpoint = document.getElementById('aiEndpoint').value.trim();
+  const model = document.getElementById('aiModel').value.trim();
+  const apiKey = document.getElementById('aiKey').value;
+  const resultEl = document.getElementById('testAiResult');
+  const btn = document.getElementById('testAiBtn');
+
+  if (!endpoint || !model) {
+    resultEl.textContent = t('testAiMissing');
+    resultEl.style.color = '#BF6B6B';
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = '...';
+  resultEl.textContent = '';
+
+  try {
+    const res = await fetch('/test-ai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ endpoint, model, apiKey }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      resultEl.textContent = '✅ ' + (lang === 'zh' ? '连接成功' : 'Connected');
+      resultEl.style.color = '#6BBF8A';
+    } else {
+      resultEl.textContent = '❌ ' + (data.error || '');
+      resultEl.style.color = '#BF6B6B';
+    }
+  } catch {
+    resultEl.textContent = '❌ ' + (lang === 'zh' ? '请求失败' : 'Request failed');
+    resultEl.style.color = '#BF6B6B';
+  }
+
+  btn.disabled = false;
+  btn.textContent = (lang === 'zh' ? '测试' : 'Test');
 }
 
 async function generate() {

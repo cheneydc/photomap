@@ -5,6 +5,7 @@ import { resolve } from "node:path"
 import { scan } from "./scanner.js"
 import { buildRoute } from "./router.js"
 import { generate } from "./generator.js"
+import { resolve as resolvePhotos } from "./resolver.js"
 
 function parseArgs(): { dir: string; aiKey?: string; output: string } {
   const args = argv.slice(2)
@@ -39,7 +40,11 @@ async function main() {
     stderr.write(`Found ${photos.length} photos (${photos.filter((p) => p.hasGps).length} with GPS)\n`)
 
     if (aiKey) {
-      stderr.write("AI place inference requested but not yet implemented (--ai-key)\n")
+      stderr.write("Running AI place inference...\n")
+      const resolved = await resolvePhotos(photos, aiKey)
+      photos.length = 0
+      photos.push(...resolved)
+      stderr.write(`AI resolved ${photos.filter((p) => p.hasGps).length} locations\n`)
     }
 
     const groups = buildRoute(photos)

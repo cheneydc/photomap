@@ -7,6 +7,7 @@ CLI/GUI 工具：扫描照片目录 → 提取 EXIF GPS/时间 → 生成 Leafle
 ## 技术栈
 
 - TypeScript (Node.js)，纯脚本无打包工具
+- 桌面窗口：Tauri v2（Rust + 系统 WebKit）
 - 地图：Leaflet.js + OpenStreetMap（免费，无需 API Key）
 - EXIF：`exifr`
 - 图片处理：`sharp`
@@ -32,9 +33,12 @@ npx tsx src/index.ts <photo-dir> [--ai-endpoint <url>] [--ai-model <name>] [--ai
 # GUI 模式（浏览器）
 npx tsx src/index.ts --serve [--port <port>]
 
-# 桌面窗口模式（Electron）
-npm run electron
+# 桌面窗口模式（Tauri）
+npm run tauri dev     # 开发模式
+npm run tauri build   # 构建独立 .app
 ```
+
+构建产物：`src-tauri/target/release/bundle/macos/PhotoMap.app`
 
 ## AI 配置
 
@@ -53,6 +57,7 @@ npm run electron
 - 生成的 HTML 和游记记录存储在 `~/PhotoMap/`
 - 不支持视频、反向地理编码
 - GeoResolver 结果缓存到本地 `.photomap-cache.json`，避免重复调用 AI API
+- 构建时自动编译 TS → JS 并打包依赖到 `server-dist/`，Tauri 运行时用 `node` 直接执行
 
 ## GUI 快捷键
 
@@ -61,3 +66,11 @@ npm run electron
 | `Cmd+O` / `Ctrl+O` | 打开游记目录 |
 | `Cmd+Enter` / `Ctrl+Enter` | 触发生成 |
 | `Esc` | 清空日志 |
+
+## 中英文切换
+
+右上角 `中/EN` 按钮切换语言，保存在 `localStorage`。
+
+## 目录选择器
+
+Browse 按钮通过 `GET /pick-directory` 端点调用 `osascript` 打开 macOS 原生目录选择器。

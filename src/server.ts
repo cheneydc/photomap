@@ -40,6 +40,20 @@ async function handleAPI(req: IncomingMessage, res: ServerResponse) {
     return
   }
 
+  if (req.method === "GET" && url.pathname === "/pick-directory") {
+    try {
+      const result = execSync(
+        `osascript -e 'tell application "System Events" to return POSIX path of (choose folder with prompt "选择照片目录")'`
+      ).toString().trim()
+      res.writeHead(200, { "Content-Type": "application/json" })
+      res.end(JSON.stringify({ path: result || null }))
+    } catch {
+      res.writeHead(200, { "Content-Type": "application/json" })
+      res.end(JSON.stringify({ path: null }))
+    }
+    return
+  }
+
   if (req.method === "POST" && url.pathname === "/generate") {
     const body = JSON.parse(await parseBody(req))
     const dir: string = body.dir
@@ -372,9 +386,10 @@ function setProgress(pct, label) {
 
 async function pickDir() {
   try {
-    const selected = await window.__TAURI__.core.invoke('pick_directory');
-    if (selected) document.getElementById('dir').value = selected;
-  } catch (e) {
+    const res = await fetch('/pick-directory');
+    const data = await res.json();
+    if (data.path) document.getElementById('dir').value = data.path;
+  } catch {
     log(t('error') + ' Directory picker unavailable', 'error');
   }
 }

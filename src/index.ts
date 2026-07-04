@@ -149,4 +149,7 @@ async function main() {
   }
 }
 
-main()
+const isMain = process.argv[1]?.includes("index")
+if (isMain) {
+  main()
+}

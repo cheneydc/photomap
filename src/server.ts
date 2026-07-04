@@ -380,10 +380,13 @@ export async function startServer(port: number, openBrowser = true): Promise<num
   })
 }
 
-// Standalone entry for Electron
-const isMain = process.argv[1]?.endsWith("server.ts")
+// Standalone entry
+const isMain = process.argv[1]?.includes("server")
 if (isMain) {
   const portArg = process.argv.find((a) => a.startsWith("--port="))
   const port = portArg ? parseInt(portArg.split("=")[1]) : 0
-  startServer(port, false)
+  startServer(port, false).catch((err: unknown) => {
+    process.stderr.write(`SERVER_ERROR:${err}\n`)
+    process.exit(1)
+  })
 }

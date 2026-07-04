@@ -67,7 +67,19 @@ fn start_server(resource_dir: PathBuf) -> Result<(Child, u16), String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("Failed to start server: {}", e))?;
+        .map_err(|e| format!("Failed to spawn server: {}", e))?;
+
+    // Read stderr in background to detect errors
+    let stderr = child.stderr.take().ok_or("No stderr")?;
+    std::thread::spawn(move || {
+        for line in BufReader::new(stderr).lines() {
+            if let Ok(line) = line {
+                if let Some(err) = line.strip_prefix("SERVER_ERROR:") {
+                    eprintln!("Server error: {}", err);
+                }
+            }
+        }
+    });
 
     let stdout = child.stdout.take().ok_or("No stdout")?;
     let reader = BufReader::new(stdout);

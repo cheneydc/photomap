@@ -29,8 +29,11 @@ HtmlGenerator.generate(groups, output) → void
 # CLI 模式
 npx tsx src/index.ts <photo-dir> [--ai-endpoint <url>] [--ai-model <name>] [--ai-key <key>]
 
-# GUI 模式
+# GUI 模式（浏览器）
 npx tsx src/index.ts --serve [--port <port>]
+
+# 桌面窗口模式（Electron）
+npm run electron
 ```
 
 ## AI 配置

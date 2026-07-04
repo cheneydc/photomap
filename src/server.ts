@@ -534,15 +534,6 @@ function toggleAiFields() {
     : (lang === 'zh' ? 'AI 地点识别已关闭' : 'AI Place Recognition Off');
 }
 
-function loadAiConfig() {
-  const ep = localStorage.getItem('aiEndpoint');
-  const model = localStorage.getItem('aiModel');
-  const key = localStorage.getItem('aiKey');
-  if (ep) document.getElementById('aiEndpoint').value = ep;
-  if (model) document.getElementById('aiModel').value = model;
-  if (key) document.getElementById('aiKey').value = key;
-}
-
 async function testAI() {
   const endpoint = document.getElementById('aiEndpoint').value.trim();
   const model = document.getElementById('aiModel').value.trim();

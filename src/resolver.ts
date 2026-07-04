@@ -164,14 +164,12 @@ export async function resolve(photos: Photo[], config: AiConfig, onProgress?: (c
   const cache = await loadCache()
   const results: Photo[] = []
 
-  for (let i = 0; i < photos.length; i++) {
-    const photo = photos[i]
+  const toResolve: { photo: Photo; hash: string }[] = []
+  for (const photo of photos) {
     if (photo.hasGps) {
       results.push(photo)
-      onProgress?.(i + 1, photos.length)
       continue
     }
-
     const hash = fileHash(photo.filePath)
     const cached = cache[hash]
     if (cached) {
@@ -182,9 +180,15 @@ export async function resolve(photos: Photo[], config: AiConfig, onProgress?: (c
         placeName: cached.placeName,
         hasGps: cached.latitude !== null && cached.longitude !== null,
       })
-      onProgress?.(i + 1, photos.length)
       continue
     }
+    toResolve.push({ photo, hash })
+  }
+
+  const total = toResolve.length
+  for (let i = 0; i < total; i++) {
+    const { photo, hash } = toResolve[i]
+    onProgress?.(i + 1, total)
 
     try {
       const mime = mimeType(extname(photo.filePath))
@@ -210,7 +214,6 @@ export async function resolve(photos: Photo[], config: AiConfig, onProgress?: (c
         hasGps: false,
       })
     }
-    onProgress?.(i + 1, photos.length)
   }
 
   return results

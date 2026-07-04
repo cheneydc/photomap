@@ -1,5 +1,7 @@
 node_modules/
 dist/
+server-dist/
+app/
 *.html
 !src/**/*.html
 src-tauri/target/

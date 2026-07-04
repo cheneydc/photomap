@@ -1,4 +1,5 @@
 use std::io::{BufRead, BufReader};
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
@@ -15,9 +16,54 @@ fn open_dir() {
         .spawn();
 }
 
-fn start_server() -> Result<(Child, u16), String> {
-    let mut child = Command::new("npx")
-        .args(["tsx", "src/server.ts", "--port=0"])
+fn find_npx() -> Option<PathBuf> {
+    let candidates = vec![
+        "/opt/homebrew/bin/npx",
+        "/usr/local/bin/npx",
+        "/opt/homebrew/bin/node",
+        "/usr/local/bin/node",
+    ];
+    for c in candidates {
+        let p = PathBuf::from(c);
+        if p.exists() {
+            let dir = p.parent().unwrap();
+            let npx = dir.join("npx");
+            if npx.exists() {
+                return Some(npx);
+            }
+            let node = dir.join("node");
+            if node.exists() {
+                return Some(node);
+            }
+        }
+    }
+    None
+}
+
+fn start_server(resource_dir: PathBuf) -> Result<(Child, u16), String> {
+    let server_path = resource_dir.join("src/server.ts");
+    let server_str = server_path.to_string_lossy().to_string();
+
+    let mut path = std::env::var("PATH").unwrap_or_default();
+    let extra = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin";
+    if !path.is_empty() {
+        path = format!("{}:{}", extra, path);
+    } else {
+        path = extra.to_string();
+    }
+
+    let mut cmd = if let Some(npx) = find_npx() {
+        let mut c = Command::new(npx);
+        c.args(["tsx", &server_str, "--port=0"]);
+        c
+    } else {
+        let mut c = Command::new("npx");
+        c.args(["tsx", &server_str, "--port=0"]);
+        c
+    };
+
+    let mut child = cmd
+        .env("PATH", &path)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -44,7 +90,12 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .setup(|app| {
-            let (child, port) = start_server().expect("Failed to start Node.js server");
+            let resource_dir = app
+                .path()
+                .resource_dir()
+                .expect("failed to resolve resource dir");
+
+            let (child, port) = start_server(resource_dir).expect("Failed to start Node.js server");
             app.manage(ServerProcess(Mutex::new(child)));
 
             let url = format!("http://localhost:{}", port);

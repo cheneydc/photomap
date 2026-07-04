@@ -1,14 +1,19 @@
-import { readFile, writeFile, mkdir } from "node:fs/promises"
-import { existsSync } from "node:fs"
+import { readFile, writeFile } from "node:fs/promises"
 import { createHash } from "node:crypto"
 import { extname } from "node:path"
 import type { Photo } from "./types.js"
 
 const CACHE_FILE = ".photomap-cache.json"
 
+export interface AiConfig {
+  endpoint: string
+  model: string
+  apiKey?: string
+}
+
 interface CacheEntry {
-  latitude: number
-  longitude: number
+  latitude: number | null
+  longitude: number | null
   placeName: string
 }
 
@@ -45,48 +50,17 @@ async function imageToBase64(filePath: string): Promise<string> {
   return buf.toString("base64")
 }
 
-function isGeminiKey(key: string): boolean {
-  return !key.startsWith("sk-")
-}
-
-async function callGemini(base64: string, mime: string, apiKey: string): Promise<{ latitude: number; longitude: number; placeName: string }> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`
-
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{
-        parts: [
-          { text: "You are a travel photo location analyst. Given a photo, identify the likely geographic location (city, landmark, region). Return ONLY valid JSON with these fields: latitude (number), longitude (number), placeName (string, e.g. 'Eiffel Tower, Paris'). If you cannot determine the location, return {\"latitude\": null, \"longitude\": null, \"placeName\": \"Unknown Location\"}." },
-          { inline_data: { mime_type: mime, data: base64 } },
-        ],
-      }],
-    }),
-  })
-
-  if (!res.ok) {
-    const text = await res.text()
-    throw new Error(`Gemini API error (${res.status}): ${text}`)
+async function callAI(base64: string, mime: string, config: AiConfig): Promise<{ latitude: number | null; longitude: number | null; placeName: string }> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" }
+  if (config.apiKey) {
+    headers["Authorization"] = `Bearer ${config.apiKey}`
   }
 
-  const data = await res.json()
-  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? ""
-  const jsonMatch = text.match(/\{[\s\S]*\}/)
-  if (!jsonMatch) throw new Error("No JSON found in Gemini response")
-
-  return JSON.parse(jsonMatch[0])
-}
-
-async function callOpenAI(base64: string, mime: string, apiKey: string): Promise<{ latitude: number; longitude: number; placeName: string }> {
-  const res = await fetch("https://api.openai.com/v1/chat/completions", {
+  const res = await fetch(config.endpoint, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
+    headers,
     body: JSON.stringify({
-      model: "gpt-4o-mini",
+      model: config.model,
       messages: [
         {
           role: "user",
@@ -102,21 +76,21 @@ async function callOpenAI(base64: string, mime: string, apiKey: string): Promise
 
   if (!res.ok) {
     const text = await res.text()
-    throw new Error(`OpenAI API error (${res.status}): ${text}`)
+    throw new Error(`AI API error (${res.status}): ${text}`)
   }
 
   const data = await res.json()
-  const text = data?.choices?.[0]?.message?.content ?? ""
+  const text = data?.choices?.[0]?.message?.content
+    ?? data?.candidates?.[0]?.content?.parts?.[0]?.text
+    ?? ""
   const jsonMatch = text.match(/\{[\s\S]*\}/)
-  if (!jsonMatch) throw new Error("No JSON found in OpenAI response")
+  if (!jsonMatch) throw new Error("No JSON found in AI response")
 
   return JSON.parse(jsonMatch[0])
 }
 
-export async function resolve(photos: Photo[], apiKey: string): Promise<Photo[]> {
+export async function resolve(photos: Photo[], config: AiConfig): Promise<Photo[]> {
   const cache = await loadCache()
-  const useGemini = isGeminiKey(apiKey)
-
   const results: Photo[] = []
 
   for (const photo of photos) {
@@ -130,8 +104,8 @@ export async function resolve(photos: Photo[], apiKey: string): Promise<Photo[]>
     if (cached) {
       results.push({
         ...photo,
-        latitude: cached.latitude,
-        longitude: cached.longitude,
+        latitude: cached.latitude ?? undefined,
+        longitude: cached.longitude ?? undefined,
         placeName: cached.placeName,
         hasGps: cached.latitude !== null && cached.longitude !== null,
       })
@@ -141,10 +115,7 @@ export async function resolve(photos: Photo[], apiKey: string): Promise<Photo[]>
     try {
       const mime = mimeType(extname(photo.filePath))
       const base64 = await imageToBase64(photo.filePath)
-
-      const result = useGemini
-        ? await callGemini(base64, mime, apiKey)
-        : await callOpenAI(base64, mime, apiKey)
+      const result = await callAI(base64, mime, config)
 
       cache[hash] = result
       await saveCache(cache)

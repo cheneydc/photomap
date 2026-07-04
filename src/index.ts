@@ -1,35 +1,60 @@
 #!/usr/bin/env node
 
 import { argv, exit, stderr } from "node:process"
-import { resolve } from "node:path"
+import { homedir } from "node:os"
+import { resolve, join } from "node:path"
+import { readFile, writeFile, mkdir } from "node:fs/promises"
 import { scan } from "./scanner.js"
 import { buildRoute } from "./router.js"
-import { generate } from "./generator.js"
+import { generate, generateThumbnails } from "./generator.js"
 import { resolve as resolvePhotos } from "./resolver.js"
+import type { AiConfig } from "./resolver.js"
 import type { DayGroup } from "./types.js"
 
-function parseArgs(): { dir: string; aiKey?: string; output?: string } {
+export const JOURNALS_DIR = join(homedir(), "PhotoMap")
+const JOURNALS_FILE = join(JOURNALS_DIR, "journals.json")
+
+interface JournalEntry {
+  file: string
+  label: string
+  thumbnails: string[]
+  createdAt: string
+}
+
+function parseArgs(): { dir?: string; aiConfig?: AiConfig; output?: string; serve: boolean; port: number } {
   const args = argv.slice(2)
-  let dir = ""
+  let dir: string | undefined
+  let aiEndpoint: string | undefined
+  let aiModel: string | undefined
   let aiKey: string | undefined
   let output: string | undefined
+  let serve = false
+  let port = 3456
 
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--ai-key" && i + 1 < args.length) {
+    if (args[i] === "--ai-endpoint" && i + 1 < args.length) {
+      aiEndpoint = args[++i]
+    } else if (args[i] === "--ai-model" && i + 1 < args.length) {
+      aiModel = args[++i]
+    } else if (args[i] === "--ai-key" && i + 1 < args.length) {
       aiKey = args[++i]
     } else if (args[i] === "--output" && i + 1 < args.length) {
       output = args[++i]
+    } else if (args[i] === "--serve") {
+      serve = true
+    } else if (args[i] === "--port" && i + 1 < args.length) {
+      port = parseInt(args[++i])
     } else if (!args[i].startsWith("--")) {
       dir = args[i]
     }
   }
 
-  if (!dir) {
-    stderr.write("Usage: npx tsx src/index.ts <photo-dir> [--ai-key <key>] [--output <file>]\n")
-    exit(1)
+  let aiConfig: AiConfig | undefined
+  if (aiEndpoint && aiModel) {
+    aiConfig = { endpoint: aiEndpoint, model: aiModel, apiKey: aiKey }
   }
 
-  return { dir: resolve(dir), aiKey, output }
+  return { dir, aiConfig, output, serve, port }
 }
 
 function deriveOutputName(groups: DayGroup[]): string {
@@ -54,28 +79,70 @@ function deriveOutputName(groups: DayGroup[]): string {
   return `${datePart}_${placePart}.html`
 }
 
+async function loadJournals(): Promise<JournalEntry[]> {
+  try {
+    const data = await readFile(JOURNALS_FILE, "utf-8")
+    return JSON.parse(data)
+  } catch {
+    return []
+  }
+}
+
+async function saveJournal(entry: JournalEntry): Promise<void> {
+  await mkdir(JOURNALS_DIR, { recursive: true })
+  const journals = await loadJournals()
+  journals.unshift(entry)
+  await writeFile(JOURNALS_FILE, JSON.stringify(journals, null, 2), "utf-8")
+}
+
+export async function runPipeline(dir: string, aiConfig?: AiConfig, output?: string): Promise<string> {
+  stderr.write(`Scanning photos in: ${dir}\n`)
+  const photos = await scan(dir)
+  stderr.write(`Found ${photos.length} photos (${photos.filter((p) => p.hasGps).length} with GPS)\n`)
+
+  if (aiConfig) {
+    stderr.write("Running AI place inference...\n")
+    const resolved = await resolvePhotos(photos, aiConfig)
+    photos.length = 0
+    photos.push(...resolved)
+    stderr.write(`AI resolved ${photos.filter((p) => p.hasGps).length} locations\n`)
+  }
+
+  const groups = buildRoute(photos)
+  stderr.write(`Grouped into ${groups.length} days\n`)
+
+  const outFile = output ?? deriveOutputName(groups)
+  const outPath = join(JOURNALS_DIR, outFile)
+  await mkdir(JOURNALS_DIR, { recursive: true })
+  await generate(groups, outPath)
+  stderr.write(`Generated: ${outPath}\n`)
+
+  const thumbnails = await generateThumbnails(photos.slice(0, 3))
+  const topPlace = [...new Set(photos.map((p) => p.placeName).filter(Boolean))].slice(0, 2).join(", ")
+  const label = `${groups[0]?.date ?? ""}${groups.length > 1 ? ` → ${groups[groups.length - 1].date}` : ""}${topPlace ? ` · ${topPlace}` : ""}`
+
+  await saveJournal({ file: outFile, label, thumbnails, createdAt: new Date().toISOString() })
+
+  return outPath
+}
+
 async function main() {
-  const { dir, aiKey, output } = parseArgs()
+  const { dir, aiConfig, output, serve, port } = parseArgs()
+
+  if (serve) {
+    const { startServer } = await import("./server.js")
+    await startServer(port)
+    return
+  }
+
+  if (!dir) {
+    stderr.write("Usage: npx tsx src/index.ts <photo-dir> [--ai-endpoint <url>] [--ai-model <name>] [--ai-key <key>] [--output <file>]\n")
+    stderr.write("       npx tsx src/index.ts --serve [--port <port>]\n")
+    exit(1)
+  }
 
   try {
-    stderr.write(`Scanning photos in: ${dir}\n`)
-    const photos = await scan(dir)
-    stderr.write(`Found ${photos.length} photos (${photos.filter((p) => p.hasGps).length} with GPS)\n`)
-
-    if (aiKey) {
-      stderr.write("Running AI place inference...\n")
-      const resolved = await resolvePhotos(photos, aiKey)
-      photos.length = 0
-      photos.push(...resolved)
-      stderr.write(`AI resolved ${photos.filter((p) => p.hasGps).length} locations\n`)
-    }
-
-    const groups = buildRoute(photos)
-    stderr.write(`Grouped into ${groups.length} days\n`)
-
-    const outFile = output ?? deriveOutputName(groups)
-    await generate(groups, outFile)
-    stderr.write(`Generated: ${outFile}\n`)
+    await runPipeline(dir, aiConfig, output)
   } catch (err) {
     stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`)
     exit(1)

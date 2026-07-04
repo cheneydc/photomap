@@ -19,6 +19,20 @@ async function imageSizes(filePath: string): Promise<{ thumb: string; preview: s
   }
 }
 
+export async function generateThumbnails(photos: { filePath: string }[]): Promise<string[]> {
+  const results: string[] = []
+  for (const photo of photos) {
+    try {
+      const buf = await readFile(photo.filePath)
+      const small = await sharp(buf).rotate().resize(80, 80, { fit: "cover" }).jpeg({ quality: 70 }).toBuffer()
+      results.push(`data:image/jpeg;base64,${small.toString("base64")}`)
+    } catch {
+      results.push("")
+    }
+  }
+  return results
+}
+
 function formatTime(iso: string): string {
   const d = new Date(iso)
   return d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })

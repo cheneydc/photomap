@@ -16,6 +16,15 @@ fn open_dir() {
         .spawn();
 }
 
+#[tauri::command]
+fn pick_directory(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let file = app.dialog()
+        .file()
+        .blocking_pick_folder();
+    Ok(file.map(|f| f.to_string()))
+}
+
 fn find_node() -> Option<PathBuf> {
     if let Some(home) = dirs::home_dir() {
         let nvm_dir = home.join(".nvm/versions/node");
@@ -121,7 +130,7 @@ pub fn run() {
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![open_dir])
+        .invoke_handler(tauri::generate_handler![open_dir, pick_directory])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
                 if let Some(state) = window.try_state::<ServerProcess>() {

@@ -230,7 +230,6 @@ function serveHTML(res: ServerResponse) {
   </div>
   <div style="display:flex;gap:0.5rem">
     <button onclick="toggleLang()" id="langBtn" title="Switch language">中</button>
-    <button onclick="openDir()" data-i18n="openBtn" title="Open journals folder">Open</button>
   </div>
 </div>
 
@@ -373,13 +372,11 @@ function setProgress(pct, label) {
 
 async function pickDir() {
   try {
-    if (window.__TAURI__) {
-      const selected = await window.__TAURI__.dialog.open({ directory: true });
-      if (selected) document.getElementById('dir').value = selected;
-    } else {
-      log(t('error') + ' Directory picker only available in desktop app', 'error');
-    }
-  } catch {}
+    const selected = await window.__TAURI__.core.invoke('pick_directory');
+    if (selected) document.getElementById('dir').value = selected;
+  } catch (e) {
+    log(t('error') + ' Directory picker unavailable', 'error');
+  }
 }
 
 async function generate() {

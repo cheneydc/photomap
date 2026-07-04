@@ -41,16 +41,22 @@ async function handleAPI(req: IncomingMessage, res: ServerResponse) {
   }
 
   if (req.method === "GET" && url.pathname === "/pick-directory") {
-    try {
-      const result = execSync(
-        `osascript -e 'tell application "System Events" to return POSIX path of (choose folder with prompt "选择照片目录")'`
-      ).toString().trim()
+    const { spawn } = await import("node:child_process")
+    const child = spawn("/usr/bin/osascript", ["-e", 'POSIX path of (choose folder)'], {
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: 30000,
+    })
+    let stdout = ""
+    child.stdout.on("data", (chunk: Buffer) => { stdout += chunk.toString() })
+    child.on("close", (code: number | null) => {
+      const path = code === 0 ? stdout.trim() : null
       res.writeHead(200, { "Content-Type": "application/json" })
-      res.end(JSON.stringify({ path: result || null }))
-    } catch {
+      res.end(JSON.stringify({ path }))
+    })
+    child.on("error", () => {
       res.writeHead(200, { "Content-Type": "application/json" })
       res.end(JSON.stringify({ path: null }))
-    }
+    })
     return
   }
 
@@ -390,7 +396,7 @@ async function pickDir() {
     const data = await res.json();
     if (data.path) document.getElementById('dir').value = data.path;
   } catch {
-    log(t('error') + ' Directory picker unavailable', 'error');
+    log(t('error') + ' Directory picker unavailable. Please type the path manually.', 'error');
   }
 }
 

@@ -17,6 +17,24 @@ interface CacheEntry {
   placeName: string
 }
 
+type Provider = "openai" | "anthropic"
+
+function detectProvider(endpoint: string): Provider {
+  if (endpoint.includes("anthropic.com")) return "anthropic"
+  return "openai"
+}
+
+function normalizeEndpoint(url: string): string {
+  const u = url.replace(/\/+$/, "")
+  if (detectProvider(u) === "anthropic") {
+    return u.endsWith("/messages") ? u : `${u}/messages`
+  }
+  return u.endsWith("/chat/completions") ? u : `${u}/chat/completions`
+}
+
+const PROMPT_TEXT =
+  'You are a travel photo location analyst. Given a photo, identify the likely geographic location (city, landmark, region). Return ONLY valid JSON with these fields: latitude (number), longitude (number), placeName (string, e.g. \'Eiffel Tower, Paris\'). If you cannot determine the location, return {"latitude": null, "longitude": null, "placeName": "Unknown Location"}.'
+
 async function loadCache(): Promise<Record<string, CacheEntry>> {
   try {
     const data = await readFile(CACHE_FILE, "utf-8")
@@ -51,27 +69,45 @@ async function imageToBase64(filePath: string): Promise<string> {
 }
 
 async function callAI(base64: string, mime: string, config: AiConfig): Promise<{ latitude: number | null; longitude: number | null; placeName: string }> {
+  const endpoint = normalizeEndpoint(config.endpoint)
+  const provider = detectProvider(config.endpoint)
   const headers: Record<string, string> = { "Content-Type": "application/json" }
-  if (config.apiKey) {
-    headers["Authorization"] = `Bearer ${config.apiKey}`
+
+  if (provider === "anthropic") {
+    headers["x-api-key"] = config.apiKey ?? ""
+    headers["anthropic-version"] = "2023-06-01"
+  } else {
+    if (config.apiKey) headers["Authorization"] = `Bearer ${config.apiKey}`
   }
 
-  const res = await fetch(config.endpoint, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({
-      model: config.model,
-      messages: [
-        {
+  const body = provider === "anthropic"
+    ? {
+        model: config.model,
+        max_tokens: 200,
+        messages: [{
           role: "user",
           content: [
-            { type: "text", text: "You are a travel photo location analyst. Given a photo, identify the likely geographic location (city, landmark, region). Return ONLY valid JSON with these fields: latitude (number), longitude (number), placeName (string, e.g. 'Eiffel Tower, Paris'). If you cannot determine the location, return {\"latitude\": null, \"longitude\": null, \"placeName\": \"Unknown Location\"}." },
+            { type: "text", text: PROMPT_TEXT },
+            { type: "image", source: { type: "base64", media_type: mime, data: base64 } },
+          ],
+        }],
+      }
+    : {
+        model: config.model,
+        messages: [{
+          role: "user",
+          content: [
+            { type: "text", text: PROMPT_TEXT },
             { type: "image_url", image_url: { url: `data:${mime};base64,${base64}` } },
           ],
-        },
-      ],
-      max_tokens: 200,
-    }),
+        }],
+        max_tokens: 200,
+      }
+
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
   })
 
   if (!res.ok) {
@@ -80,9 +116,12 @@ async function callAI(base64: string, mime: string, config: AiConfig): Promise<{
   }
 
   const data = await res.json()
-  const text = data?.choices?.[0]?.message?.content
-    ?? data?.candidates?.[0]?.content?.parts?.[0]?.text
-    ?? ""
+  const text = provider === "anthropic"
+    ? data?.content?.[0]?.text ?? ""
+    : data?.choices?.[0]?.message?.content
+      ?? data?.candidates?.[0]?.content?.parts?.[0]?.text
+      ?? ""
+
   const jsonMatch = text.match(/\{[\s\S]*\}/)
   if (!jsonMatch) throw new Error("No JSON found in AI response")
 
@@ -90,18 +129,26 @@ async function callAI(base64: string, mime: string, config: AiConfig): Promise<{
 }
 
 export async function testConnection(config: AiConfig): Promise<{ ok: boolean; error?: string }> {
+  const endpoint = normalizeEndpoint(config.endpoint)
+  const provider = detectProvider(config.endpoint)
   const headers: Record<string, string> = { "Content-Type": "application/json" }
-  if (config.apiKey) headers["Authorization"] = `Bearer ${config.apiKey}`
+
+  if (provider === "anthropic") {
+    headers["x-api-key"] = config.apiKey ?? ""
+    headers["anthropic-version"] = "2023-06-01"
+  } else {
+    if (config.apiKey) headers["Authorization"] = `Bearer ${config.apiKey}`
+  }
+
+  const body = provider === "anthropic"
+    ? { model: config.model, max_tokens: 10, messages: [{ role: "user", content: "Reply with only the word: OK" }] }
+    : { model: config.model, messages: [{ role: "user", content: "Reply with only the word: OK" }], max_tokens: 10 }
 
   try {
-    const res = await fetch(config.endpoint, {
+    const res = await fetch(endpoint, {
       method: "POST",
       headers,
-      body: JSON.stringify({
-        model: config.model,
-        messages: [{ role: "user", content: "Reply with only the word: OK" }],
-        max_tokens: 10,
-      }),
+      body: JSON.stringify(body),
     })
     if (!res.ok) {
       const text = await res.text()

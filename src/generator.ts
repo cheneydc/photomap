@@ -1,5 +1,6 @@
 import { readFile, writeFile, mkdir } from "node:fs/promises"
 import { dirname, extname } from "node:path"
+import sharp from "sharp"
 import type { DayGroup } from "./types.js"
 
 const DAY_COLORS = ["#E8A84C", "#6BBF8A", "#6B9FBF", "#BF8BBF", "#BF6B6B", "#6BBFBF", "#BFBF6B", "#BF8B6B"]
@@ -8,21 +9,15 @@ function getDayColor(index: number): string {
   return DAY_COLORS[index % DAY_COLORS.length]
 }
 
-function mimeType(ext: string): string {
-  const map: Record<string, string> = {
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".heic": "image/heic",
-    ".webp": "image/webp",
-  }
-  return map[ext.toLowerCase()] ?? "image/jpeg"
-}
-
 async function imageToDataUrl(filePath: string): Promise<string> {
   const buf = await readFile(filePath)
-  const base64 = buf.toString("base64")
-  return `data:${mimeType(extname(filePath))};base64,${base64}`
+  const resized = await sharp(buf)
+    .rotate()
+    .resize(400, 400, { fit: "inside", withoutEnlargement: true })
+    .jpeg({ quality: 80 })
+    .toBuffer()
+  const base64 = resized.toString("base64")
+  return `data:image/jpeg;base64,${base64}`
 }
 
 function formatTime(iso: string): string {

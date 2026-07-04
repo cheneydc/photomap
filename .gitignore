@@ -5,3 +5,4 @@ dist/
 electron/icon.iconset/
 *.command
 PhotoMap.app/
+.DS_Store

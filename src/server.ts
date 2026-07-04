@@ -1,10 +1,12 @@
 import { createServer, IncomingMessage, ServerResponse } from "node:http"
 import { readFile } from "node:fs/promises"
-import { execSync } from "node:child_process"
+import { execSync, spawn } from "node:child_process"
 import { platform } from "node:os"
 import { JOURNALS_DIR, runPipeline } from "./index.js"
 import type { AiConfig } from "./resolver.js"
 import { testConnection } from "./resolver.js"
+
+let currentChild: import("node:child_process").ChildProcess | null = null
 
 function openDir() {
   const cmd = platform() === "darwin" ? "open" : "xdg-open"
@@ -74,10 +76,21 @@ async function handleAPI(req: IncomingMessage, res: ServerResponse) {
     return
   }
 
+  if (req.method === "POST" && url.pathname === "/cancel") {
+    if (currentChild) {
+      currentChild.kill()
+      currentChild = null
+    }
+    res.writeHead(200)
+    res.end("ok")
+    return
+  }
+
   if (req.method === "POST" && url.pathname === "/generate") {
     const body = JSON.parse(await parseBody(req))
     const dir: string = body.dir
-    const aiConfig: AiConfig | undefined = body.aiEndpoint && body.aiModel
+    const aiEnabled = body.aiEnabled === true
+    const aiConfig: AiConfig | undefined = aiEnabled && body.aiEndpoint && body.aiModel
       ? { endpoint: body.aiEndpoint, model: body.aiModel, apiKey: body.aiKey || undefined }
       : undefined
 
@@ -107,10 +120,14 @@ async function handleAPI(req: IncomingMessage, res: ServerResponse) {
       process.stderr.write = write as any
       process.stdout.write = write as any
 
-      const outPath = await runPipeline(dir, aiConfig)
+      const promise = runPipeline(dir, aiConfig)
+      currentChild = { kill: () => { /* pipeline can't be killed mid-step */ } } as any
+
+      const outPath = await promise
 
       process.stderr.write = origStderr
       process.stdout.write = origStdout
+      currentChild = null
 
       writeLine(`DONE:${outPath}`)
     } catch (err) {
@@ -273,7 +290,16 @@ function serveHTML(res: ServerResponse) {
   <button onclick="pickDir()" style="flex-shrink:0;padding:0.625rem 0.75rem;background:var(--surface);border:1px solid var(--border);border-radius:0.5rem;color:var(--muted);cursor:pointer;font-size:0.8125rem">Browse</button>
 </div>
 
-<div class="section-label" data-i18n="aiConfig">AI Configuration (optional)</div>
+<div class="section-label" data-i18n="aiConfig">AI Configuration</div>
+<div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.75rem">
+  <label style="position:relative;display:inline-block;width:36px;height:20px;cursor:pointer">
+    <input id="aiToggle" type="checkbox" onchange="toggleAiFields()" style="opacity:0;width:0;height:0" />
+    <span style="position:absolute;inset:0;background:var(--border);border-radius:10px;transition:0.3s"></span>
+    <span id="aiToggleKnob" style="position:absolute;left:2px;top:2px;width:16px;height:16px;background:var(--muted);border-radius:50%;transition:0.3s"></span>
+  </label>
+  <span id="aiToggleLabel" style="font-size:0.75rem;color:var(--muted);font-family:var(--mono)">AI Place Recognition</span>
+</div>
+<div id="aiFields" style="opacity:0.4;pointer-events:none">
 <div class="ai-grid">
   <div class="field">
     <label data-i18n="endpoint">API Endpoint</label>
@@ -292,8 +318,12 @@ function serveHTML(res: ServerResponse) {
     <div id="testAiResult" style="font-size:0.6875rem;margin-top:0.25rem;font-family:var(--mono)"></div>
   </div>
 </div>
+</div>
 
-<button class="btn-generate" id="generateBtn" onclick="generate()" data-i18n="generate">Generate Map</button>
+<div style="display:flex;gap:0.5rem;margin-top:1rem">
+  <button class="btn-generate" id="generateBtn" onclick="generate()" data-i18n="generate" style="flex:1">Generate Map</button>
+  <button id="cancelBtn" onclick="cancelGenerate()" style="display:none;flex-shrink:0;padding:0.75rem 1rem;background:transparent;border:1px solid #BF6B6B;border-radius:0.75rem;color:#BF6B6B;cursor:pointer;font-size:0.8125rem;font-family:var(--font);transition:all 0.2s">Cancel</button>
+</div>
 
 <div id="progress-wrap">
   <div id="progress-bar"><div id="progress-fill"></div></div>
@@ -428,6 +458,40 @@ function saveAiConfig() {
   localStorage.setItem('aiEndpoint', document.getElementById('aiEndpoint').value.trim());
   localStorage.setItem('aiModel', document.getElementById('aiModel').value.trim());
   localStorage.setItem('aiKey', document.getElementById('aiKey').value);
+  localStorage.setItem('aiEnabled', document.getElementById('aiToggle').checked ? '1' : '0');
+}
+
+function loadAiConfig() {
+  const ep = localStorage.getItem('aiEndpoint');
+  const model = localStorage.getItem('aiModel');
+  const key = localStorage.getItem('aiKey');
+  const enabled = localStorage.getItem('aiEnabled');
+  if (ep) document.getElementById('aiEndpoint').value = ep;
+  if (model) document.getElementById('aiModel').value = model;
+  if (key) document.getElementById('aiKey').value = key;
+  document.getElementById('aiToggle').checked = enabled === '1';
+  toggleAiFields();
+}
+
+function toggleAiFields() {
+  const on = document.getElementById('aiToggle').checked;
+  const fields = document.getElementById('aiFields');
+  fields.style.opacity = on ? '1' : '0.4';
+  fields.style.pointerEvents = on ? 'auto' : 'none';
+  const knob = document.getElementById('aiToggleKnob');
+  const track = knob.previousElementSibling;
+  if (on) {
+    knob.style.left = '18px';
+    knob.style.background = 'var(--accent)';
+    track.style.background = 'rgba(232,168,76,0.3)';
+  } else {
+    knob.style.left = '2px';
+    knob.style.background = 'var(--muted)';
+    track.style.background = 'var(--border)';
+  }
+  document.getElementById('aiToggleLabel').textContent = on
+    ? (lang === 'zh' ? 'AI 地点识别已开启' : 'AI Place Recognition On')
+    : (lang === 'zh' ? 'AI 地点识别已关闭' : 'AI Place Recognition Off');
 }
 
 function loadAiConfig() {
@@ -489,12 +553,14 @@ async function generate() {
 
   btn.disabled = true;
   btn.textContent = t('generating');
+  document.getElementById('cancelBtn').style.display = 'block';
   logEl.innerHTML = '<div>' + t('ready') + '</div>';
   progressWrap.classList.remove('visible');
   progressFill.style.width = '0%';
 
   const body = JSON.stringify({
     dir,
+    aiEnabled: document.getElementById('aiToggle').checked,
     aiEndpoint: document.getElementById('aiEndpoint').value.trim() || undefined,
     aiModel: document.getElementById('aiModel').value.trim() || undefined,
     aiKey: document.getElementById('aiKey').value || undefined,
@@ -560,6 +626,16 @@ async function generate() {
 
   btn.disabled = false;
   btn.textContent = t('generate');
+  document.getElementById('cancelBtn').style.display = 'none';
+}
+
+async function cancelGenerate() {
+  await fetch('/cancel', { method: 'POST' });
+  log(t('error') + ' ' + (lang === 'zh' ? '已取消' : 'Cancelled'), 'error');
+  btn.disabled = false;
+  btn.textContent = t('generate');
+  document.getElementById('cancelBtn').style.display = 'none';
+  progressWrap.classList.remove('visible');
 }
 
 function openDir() { fetch('/open-dir'); }

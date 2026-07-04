@@ -1,0 +1,27 @@
+{
+  "name": "photomap",
+  "version": "1.0.0",
+  "description": "CLI tool to generate travel photo memory map from EXIF GPS data",
+  "type": "module",
+  "scripts": {
+    "start": "npx tsx src/index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "photo",
+    "map",
+    "exif",
+    "leaflet",
+    "travel"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "exifr": "^7.1.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.0",
+    "tsx": "^4.23.0",
+    "typescript": "^6.0.3"
+  }
+}

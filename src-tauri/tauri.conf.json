@@ -5,6 +5,7 @@
   "identifier": "com.photomap",
   "build": {
     "beforeDevCommand": "npx tsx src/server.ts --port=3456",
+    "beforeBuildCommand": "npx tsc && mkdir -p server-dist && cp dist/*.js server-dist/ && cp package.json server-dist/ && npm install --prefix server-dist --production",
     "devUrl": "http://localhost:3456",
     "frontendDist": "../dist"
   },
@@ -24,7 +25,7 @@
       "icons/icon.icns"
     ],
     "resources": {
-      "../src/": "src/"
+      "../server-dist/": "server-dist/"
     }
   }
 }

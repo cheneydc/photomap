@@ -16,32 +16,35 @@ fn open_dir() {
         .spawn();
 }
 
-fn find_npx() -> Option<PathBuf> {
+fn find_node() -> Option<PathBuf> {
+    if let Some(home) = dirs::home_dir() {
+        let nvm_dir = home.join(".nvm/versions/node");
+        if let Ok(entries) = std::fs::read_dir(&nvm_dir) {
+            for entry in entries.flatten() {
+                let node = entry.path().join("bin/node");
+                if node.exists() {
+                    return Some(node);
+                }
+            }
+        }
+    }
     let candidates = vec![
-        "/opt/homebrew/bin/npx",
-        "/usr/local/bin/npx",
         "/opt/homebrew/bin/node",
         "/usr/local/bin/node",
+        "/usr/bin/node",
+        "/bin/node",
     ];
     for c in candidates {
         let p = PathBuf::from(c);
         if p.exists() {
-            let dir = p.parent().unwrap();
-            let npx = dir.join("npx");
-            if npx.exists() {
-                return Some(npx);
-            }
-            let node = dir.join("node");
-            if node.exists() {
-                return Some(node);
-            }
+            return Some(p);
         }
     }
     None
 }
 
 fn start_server(resource_dir: PathBuf) -> Result<(Child, u16), String> {
-    let server_path = resource_dir.join("src/server.ts");
+    let server_path = resource_dir.join("server-dist/server.js");
     let server_str = server_path.to_string_lossy().to_string();
 
     let mut path = std::env::var("PATH").unwrap_or_default();
@@ -52,31 +55,23 @@ fn start_server(resource_dir: PathBuf) -> Result<(Child, u16), String> {
         path = extra.to_string();
     }
 
-    let mut cmd = if let Some(npx) = find_npx() {
-        let mut c = Command::new(npx);
-        c.args(["tsx", &server_str, "--port=0"]);
-        c
-    } else {
-        let mut c = Command::new("npx");
-        c.args(["tsx", &server_str, "--port=0"]);
-        c
-    };
+    let node = find_node().unwrap_or_else(|| PathBuf::from("node"));
 
-    let mut child = cmd
+    let mut child = Command::new(node)
+        .arg(&server_str)
+        .arg("--port=0")
+        .current_dir(&resource_dir)
         .env("PATH", &path)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("Failed to spawn server: {}", e))?;
 
-    // Read stderr in background to detect errors
     let stderr = child.stderr.take().ok_or("No stderr")?;
     std::thread::spawn(move || {
         for line in BufReader::new(stderr).lines() {
             if let Ok(line) = line {
-                if let Some(err) = line.strip_prefix("SERVER_ERROR:") {
-                    eprintln!("Server error: {}", err);
-                }
+                eprintln!("[server] {}", line);
             }
         }
     });

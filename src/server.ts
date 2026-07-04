@@ -293,7 +293,7 @@ function serveHTML(res: ServerResponse) {
 <div class="section-label" data-i18n="aiConfig">AI Configuration</div>
 <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.75rem">
   <label style="position:relative;display:inline-block;width:36px;height:20px;cursor:pointer">
-    <input id="aiToggle" type="checkbox" onchange="toggleAiFields()" style="opacity:0;width:0;height:0" />
+    <input id="aiToggle" type="checkbox" onchange="toggleAiFields();saveAiConfig()" style="opacity:0;width:0;height:0" />
     <span style="position:absolute;inset:0;background:var(--border);border-radius:10px;transition:0.3s"></span>
     <span id="aiToggleKnob" style="position:absolute;left:2px;top:2px;width:16px;height:16px;background:var(--muted);border-radius:50%;transition:0.3s"></span>
   </label>
@@ -303,16 +303,16 @@ function serveHTML(res: ServerResponse) {
 <div class="ai-grid">
   <div class="field">
     <label data-i18n="endpoint">API Endpoint</label>
-    <input id="aiEndpoint" type="text" placeholder="https://api.openai.com/v1/chat/completions" />
+    <input id="aiEndpoint" oninput="saveAiConfig()" type="text" placeholder="https://api.openai.com/v1/chat/completions" />
   </div>
   <div class="field">
     <label data-i18n="model">Model</label>
-    <input id="aiModel" type="text" placeholder="gpt-4o-mini" />
+    <input id="aiModel" oninput="saveAiConfig()" type="text" placeholder="gpt-4o-mini" />
   </div>
   <div class="field" style="grid-column:1/-1">
     <label data-i18n="apiKey">API Key (optional)</label>
     <div style="display:flex;gap:0.5rem">
-      <input id="aiKey" type="password" placeholder="sk-... or leave empty" style="flex:1" />
+      <input id="aiKey" oninput="saveAiConfig()" type="password" placeholder="sk-... or leave empty" style="flex:1" />
       <button id="testAiBtn" onclick="testAI()" style="flex-shrink:0;padding:0.625rem 0.75rem;background:var(--surface);border:1px solid var(--border);border-radius:0.5rem;color:var(--muted);cursor:pointer;font-size:0.75rem;font-family:var(--mono);transition:all 0.2s;white-space:nowrap">Test</button>
     </div>
     <div id="testAiResult" style="font-size:0.6875rem;margin-top:0.25rem;font-family:var(--mono)"></div>

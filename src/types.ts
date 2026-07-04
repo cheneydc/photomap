@@ -13,4 +13,5 @@ export interface Photo {
 export interface DayGroup {
   date: string
   photos: Photo[]
+  route: { lat: number; lng: number }[]
 }

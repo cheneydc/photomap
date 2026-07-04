@@ -96,6 +96,7 @@ fn start_server(resource_dir: PathBuf) -> Result<(Child, u16), String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let resource_dir = app
                 .path()

@@ -43,13 +43,14 @@ function formatDate(iso: string): string {
   return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" })
 }
 
-export async function generate(groups: DayGroup[], output: string): Promise<void> {
+export async function generate(groups: DayGroup[], output: string, onProgress?: (percent: number) => void): Promise<void> {
   const sizePromises: Promise<{ thumb: string; preview: string }>[] = []
   for (const group of groups) {
     for (const photo of group.photos) {
       sizePromises.push(imageSizes(photo.filePath))
     }
   }
+  onProgress?.(50)
   const sizes = await Promise.all(sizePromises)
 
   let imgIndex = 0
@@ -515,4 +516,5 @@ export async function generate(groups: DayGroup[], output: string): Promise<void
 
   await mkdir(dirname(output), { recursive: true })
   await writeFile(output, html, "utf-8")
+  onProgress?.(100)
 }

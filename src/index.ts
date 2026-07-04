@@ -96,26 +96,36 @@ async function saveJournal(entry: JournalEntry): Promise<void> {
 }
 
 export async function runPipeline(dir: string, aiConfig?: AiConfig, output?: string): Promise<string> {
-  stderr.write(`Scanning photos in: ${dir}\n`)
-  const photos = await scan(dir)
-  stderr.write(`Found ${photos.length} photos (${photos.filter((p) => p.hasGps).length} with GPS)\n`)
+  const emit = (line: string) => process.stderr.write(line + "\n")
+
+  emit("PROGRESS:scan:0:1")
+  const photos = await scan(dir, (current, total) => {
+    emit(`PROGRESS:scan:${current}:${total}`)
+  })
+  emit(`Found ${photos.length} photos (${photos.filter((p) => p.hasGps).length} with GPS)`)
 
   if (aiConfig) {
-    stderr.write("Running AI place inference...\n")
-    const resolved = await resolvePhotos(photos, aiConfig)
+    emit("Running AI place inference...")
+    const resolved = await resolvePhotos(photos, aiConfig, (current, total) => {
+      emit(`PROGRESS:ai:${current}:${total}`)
+    })
     photos.length = 0
     photos.push(...resolved)
-    stderr.write(`AI resolved ${photos.filter((p) => p.hasGps).length} locations\n`)
+    emit(`AI resolved ${photos.filter((p) => p.hasGps).length} locations`)
   }
 
+  emit("PROGRESS:group:0:1")
   const groups = buildRoute(photos)
-  stderr.write(`Grouped into ${groups.length} days\n`)
+  emit(`Grouped into ${groups.length} days`)
 
   const outFile = output ?? deriveOutputName(groups)
   const outPath = join(JOURNALS_DIR, outFile)
   await mkdir(JOURNALS_DIR, { recursive: true })
-  await generate(groups, outPath)
-  stderr.write(`Generated: ${outPath}\n`)
+  emit("PROGRESS:generate:0:1")
+  await generate(groups, outPath, (percent) => {
+    emit(`PROGRESS:generate:${percent}:100`)
+  })
+  emit(`Generated: ${outPath}`)
 
   const thumbnails = await generateThumbnails(photos.slice(0, 3))
   const topPlace = [...new Set(photos.map((p) => p.placeName).filter(Boolean))].slice(0, 2).join(", ")

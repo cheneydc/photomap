@@ -19,7 +19,7 @@ async function scanDir(dir: string): Promise<string[]> {
   return files
 }
 
-export async function scan(dir: string): Promise<Photo[]> {
+export async function scan(dir: string, onProgress?: (current: number, total: number) => void): Promise<Photo[]> {
   const stats = await stat(dir)
   if (!stats.isDirectory()) {
     throw new Error(`Not a directory: ${dir}`)
@@ -32,7 +32,9 @@ export async function scan(dir: string): Promise<Photo[]> {
 
   const photos: Photo[] = []
 
-  for (const filePath of files) {
+  for (let i = 0; i < files.length; i++) {
+    const filePath = files[i]
+    onProgress?.(i + 1, files.length)
     try {
       const gpsData = await exifr.gps(filePath)
       const allData = await exifr.parse(filePath, {

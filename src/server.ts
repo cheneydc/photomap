@@ -7,7 +7,7 @@ import type { AiConfig } from "./resolver.js"
 
 function openDir() {
   const cmd = platform() === "darwin" ? "open" : "xdg-open"
-  execSync(`${cmd} "${JOURNALS_DIR}"`)
+  execSync(`mkdir -p "${JOURNALS_DIR}" && ${cmd} "${JOURNALS_DIR}"`)
 }
 
 function parseBody(req: IncomingMessage): Promise<string> {
@@ -153,6 +153,22 @@ function serveHTML(res: ServerResponse) {
   .btn-generate:active { transform: scale(0.98); }
   .btn-generate:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
 
+  /* Progress bar */
+  #progress-wrap {
+    margin-top: 0.75rem; display: none;
+  }
+  #progress-wrap.visible { display: block; }
+  #progress-bar {
+    width: 100%; height: 4px; background: var(--border); border-radius: 2px; overflow: hidden;
+  }
+  #progress-fill {
+    height: 100%; width: 0%; background: var(--accent); border-radius: 2px;
+    transition: width 0.3s ease;
+  }
+  #progress-label {
+    font-size: 0.6875rem; color: var(--muted); font-family: var(--mono); margin-top: 0.375rem;
+  }
+
   #log {
     margin-top: 0.75rem; padding: 0.75rem 1rem;
     background: var(--surface); border: 1px solid var(--border); border-radius: 0.75rem;
@@ -210,49 +226,136 @@ function serveHTML(res: ServerResponse) {
 <div class="header-row">
   <div>
     <h1>PhotoMap</h1>
-    <div class="subtitle">Travel Photo Memory Map Generator</div>
+    <div class="subtitle" data-i18n="subtitle">Travel Photo Memory Map Generator</div>
   </div>
-  <button onclick="openDir()" title="Open journals folder">&#128193; Open</button>
+  <div style="display:flex;gap:0.5rem">
+    <button onclick="toggleLang()" id="langBtn" title="Switch language">中</button>
+    <button onclick="openDir()" data-i18n="openBtn" title="Open journals folder">Open</button>
+  </div>
 </div>
 
-<div class="section-label">Photo Directory</div>
-<div class="field">
-  <input id="dir" type="text" placeholder="/Users/name/Photos/Japan-2024" autofocus />
+<div class="section-label" data-i18n="photoDir">Photo Directory</div>
+<div class="field" style="display:flex;gap:0.5rem">
+  <input id="dir" type="text" placeholder="/Users/name/Photos/Japan-2024" autofocus style="flex:1" />
+  <button onclick="pickDir()" style="flex-shrink:0;padding:0.625rem 0.75rem;background:var(--surface);border:1px solid var(--border);border-radius:0.5rem;color:var(--muted);cursor:pointer;font-size:0.8125rem">Browse</button>
 </div>
 
-<div class="section-label">AI Configuration (optional)</div>
+<div class="section-label" data-i18n="aiConfig">AI Configuration (optional)</div>
 <div class="ai-grid">
   <div class="field">
-    <label>API Endpoint</label>
+    <label data-i18n="endpoint">API Endpoint</label>
     <input id="aiEndpoint" type="text" placeholder="https://api.openai.com/v1/chat/completions" />
   </div>
   <div class="field">
-    <label>Model</label>
+    <label data-i18n="model">Model</label>
     <input id="aiModel" type="text" placeholder="gpt-4o-mini" />
   </div>
   <div class="field">
-    <label>API Key (optional, not needed for local models)</label>
+    <label data-i18n="apiKey">API Key (optional)</label>
     <input id="aiKey" type="password" placeholder="sk-... or leave empty" />
   </div>
 </div>
 
-<button class="btn-generate" id="generateBtn" onclick="generate()">Generate Map</button>
+<button class="btn-generate" id="generateBtn" onclick="generate()" data-i18n="generate">Generate Map</button>
 
-<div class="section-label" style="margin-top:1.5rem">Log</div>
-<div id="log">Ready.</div>
+<div id="progress-wrap">
+  <div id="progress-bar"><div id="progress-fill"></div></div>
+  <div id="progress-label"></div>
+</div>
+
+<div class="section-label" style="margin-top:1.5rem" data-i18n="log">Log</div>
+<div id="log" data-i18n-placeholder="ready">Ready.</div>
 
 <div class="section-label journals-label">
-  <span>Journals</span>
-  <span onclick="openDir()">Open folder &rarr;</span>
+  <span data-i18n="journals">Journals</span>
+  <span onclick="openDir()" data-i18n="openFolder">Open folder &rarr;</span>
 </div>
 <div id="journals"></div>
 
 <div class="key-hint">Cmd+O open &middot; Cmd+Enter generate &middot; Esc clear log</div>
 
 <script>
+const LANG_KEY = 'photomap-lang';
+const i18n = {
+  zh: {
+    subtitle: '旅游照片回忆地图生成器',
+    photoDir: '照片目录',
+    aiConfig: 'AI 配置（可选）',
+    endpoint: 'API 端点',
+    model: '模型',
+    apiKey: 'API 密钥（可选）',
+    generate: '生成地图',
+    log: '运行日志',
+    journals: '游记展示',
+    openFolder: '打开文件夹',
+    openBtn: '打开',
+    browse: '浏览',
+    noJournals: '还没有游记，生成第一个吧',
+    ready: '就绪。',
+    generating: '生成中...',
+    scanning: '正在扫描照片',
+    aiResolving: '正在 AI 识别地点',
+    grouping: '正在按天分组',
+    generatingPage: '正在生成页面',
+    done: '✅ 已生成',
+    error: '❌',
+    enterDir: '请输入照片目录',
+  },
+  en: {
+    subtitle: 'Travel Photo Memory Map Generator',
+    photoDir: 'Photo Directory',
+    aiConfig: 'AI Configuration (optional)',
+    endpoint: 'API Endpoint',
+    model: 'Model',
+    apiKey: 'API Key (optional)',
+    generate: 'Generate Map',
+    log: 'Log',
+    journals: 'Journals',
+    openFolder: 'Open folder',
+    openBtn: 'Open',
+    browse: 'Browse',
+    noJournals: 'No journals yet. Generate your first map!',
+    ready: 'Ready.',
+    generating: 'Generating...',
+    scanning: 'Scanning photos',
+    aiResolving: 'AI resolving locations',
+    grouping: 'Grouping by day',
+    generatingPage: 'Generating page',
+    done: '✅ Generated',
+    error: '❌',
+    enterDir: 'Please enter a photo directory.',
+  }
+};
+
+let lang = localStorage.getItem(LANG_KEY) || 'en';
+
+function t(key) {
+  return i18n[lang][key] || key;
+}
+
+function applyLang() {
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    el.textContent = t(el.dataset.i18n);
+  });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+    el.textContent = t(el.dataset.i18nPlaceholder);
+  });
+  document.getElementById('langBtn').textContent = lang === 'zh' ? 'EN' : '中';
+  document.getElementById('generateBtn').textContent = t('generate');
+}
+
+function toggleLang() {
+  lang = lang === 'zh' ? 'en' : 'zh';
+  localStorage.setItem(LANG_KEY, lang);
+  applyLang();
+}
+
 const logEl = document.getElementById('log');
 const btn = document.getElementById('generateBtn');
 const journalsEl = document.getElementById('journals');
+const progressWrap = document.getElementById('progress-wrap');
+const progressFill = document.getElementById('progress-fill');
+const progressLabel = document.getElementById('progress-label');
 
 function log(line, cls) {
   const d = document.createElement('div');
@@ -262,13 +365,32 @@ function log(line, cls) {
   logEl.scrollTop = logEl.scrollHeight;
 }
 
+function setProgress(pct, label) {
+  progressWrap.classList.add('visible');
+  progressFill.style.width = pct + '%';
+  progressLabel.textContent = label;
+}
+
+async function pickDir() {
+  try {
+    if (window.__TAURI__) {
+      const selected = await window.__TAURI__.dialog.open({ directory: true });
+      if (selected) document.getElementById('dir').value = selected;
+    } else {
+      log(t('error') + ' Directory picker only available in desktop app', 'error');
+    }
+  } catch {}
+}
+
 async function generate() {
   const dir = document.getElementById('dir').value.trim();
-  if (!dir) { log('Please enter a photo directory.', 'error'); return; }
+  if (!dir) { log(t('enterDir'), 'error'); return; }
 
   btn.disabled = true;
-  btn.textContent = 'Generating...';
-  logEl.innerHTML = '';
+  btn.textContent = t('generating');
+  logEl.innerHTML = '<div>' + t('ready') + '</div>';
+  progressWrap.classList.remove('visible');
+  progressFill.style.width = '0%';
 
   const body = JSON.stringify({
     dir,
@@ -298,13 +420,37 @@ async function generate() {
       try {
         const data = JSON.parse(line);
         if (data.line) {
-          if (data.line.startsWith('DONE:')) {
-            log('\\u2705 Generated: ' + data.line.slice(5), 'done');
+          const msg = data.line;
+          if (msg.startsWith('PROGRESS:')) {
+            const parts = msg.split(':');
+            const stage = parts[1];
+            const cur = parseInt(parts[2]);
+            const total = parseInt(parts[3]);
+            let pct = 0;
+            let label = '';
+            if (stage === 'scan') {
+              pct = Math.round((cur / total) * 20);
+              label = t('scanning') + ' (' + cur + '/' + total + ')';
+            } else if (stage === 'ai') {
+              pct = 20 + Math.round((cur / total) * 40);
+              label = t('aiResolving') + ' (' + cur + '/' + total + ')';
+            } else if (stage === 'group') {
+              pct = 60;
+              label = t('grouping');
+            } else if (stage === 'generate') {
+              pct = 60 + Math.round((cur / total) * 35);
+              label = t('generatingPage') + ' (' + cur + '/' + total + ')';
+            }
+            setProgress(pct, label);
+          } else if (msg.startsWith('DONE:')) {
+            setProgress(100, '');
+            setTimeout(() => progressWrap.classList.remove('visible'), 2000);
+            log(t('done') + ': ' + msg.slice(5), 'done');
             loadJournals();
-          } else if (data.line.startsWith('ERROR:')) {
-            log('\\u274c ' + data.line.slice(6), 'error');
+          } else if (msg.startsWith('ERROR:')) {
+            log(t('error') + ' ' + msg.slice(6), 'error');
           } else {
-            log(data.line);
+            log(msg);
           }
         }
       } catch {}
@@ -312,7 +458,7 @@ async function generate() {
   }
 
   btn.disabled = false;
-  btn.textContent = 'Generate Map';
+  btn.textContent = t('generate');
 }
 
 function openDir() { fetch('/open-dir'); }
@@ -321,7 +467,7 @@ async function loadJournals() {
   const res = await fetch('/journals');
   const journals = await res.json();
   if (journals.length === 0) {
-    journalsEl.innerHTML = '<div class="journal-empty">No journals yet. Generate your first map!</div>';
+    journalsEl.innerHTML = '<div class="journal-empty">' + t('noJournals') + '</div>';
     return;
   }
   journalsEl.innerHTML = journals.map(j => {
@@ -346,9 +492,10 @@ journalsEl.addEventListener('click', function(e) {
 document.addEventListener('keydown', function(e) {
   if ((e.metaKey || e.ctrlKey) && e.key === 'o') { e.preventDefault(); openDir(); }
   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); generate(); }
-  if (e.key === 'Escape') { logEl.innerHTML = '<div>Ready.</div>'; }
+  if (e.key === 'Escape') { logEl.innerHTML = '<div>' + t('ready') + '</div>'; }
 });
 
+applyLang();
 loadJournals();
 </script>
 </body>

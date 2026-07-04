@@ -89,13 +89,15 @@ async function callAI(base64: string, mime: string, config: AiConfig): Promise<{
   return JSON.parse(jsonMatch[0])
 }
 
-export async function resolve(photos: Photo[], config: AiConfig): Promise<Photo[]> {
+export async function resolve(photos: Photo[], config: AiConfig, onProgress?: (current: number, total: number) => void): Promise<Photo[]> {
   const cache = await loadCache()
   const results: Photo[] = []
 
-  for (const photo of photos) {
+  for (let i = 0; i < photos.length; i++) {
+    const photo = photos[i]
     if (photo.hasGps) {
       results.push(photo)
+      onProgress?.(i + 1, photos.length)
       continue
     }
 
@@ -109,6 +111,7 @@ export async function resolve(photos: Photo[], config: AiConfig): Promise<Photo[
         placeName: cached.placeName,
         hasGps: cached.latitude !== null && cached.longitude !== null,
       })
+      onProgress?.(i + 1, photos.length)
       continue
     }
 
@@ -136,6 +139,7 @@ export async function resolve(photos: Photo[], config: AiConfig): Promise<Photo[
         hasGps: false,
       })
     }
+    onProgress?.(i + 1, photos.length)
   }
 
   return results

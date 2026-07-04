@@ -1,5 +1,6 @@
 import { createServer, IncomingMessage, ServerResponse } from "node:http"
-import { readFile } from "node:fs/promises"
+import { readFile, writeFile, mkdir } from "node:fs/promises"
+import { join } from "node:path"
 import { execSync, spawn } from "node:child_process"
 import { platform } from "node:os"
 import { JOURNALS_DIR, runPipeline } from "./index.js"
@@ -73,6 +74,27 @@ async function handleAPI(req: IncomingMessage, res: ServerResponse) {
     const result = await testConnection(config)
     res.writeHead(200, { "Content-Type": "application/json" })
     res.end(JSON.stringify(result))
+    return
+  }
+
+  if (req.method === "POST" && url.pathname === "/save-config") {
+    const body = JSON.parse(await parseBody(req))
+    await mkdir(JOURNALS_DIR, { recursive: true })
+    await writeFile(join(JOURNALS_DIR, ".photomap-config.json"), JSON.stringify(body, null, 2), "utf-8")
+    res.writeHead(200)
+    res.end("ok")
+    return
+  }
+
+  if (req.method === "GET" && url.pathname === "/load-config") {
+    try {
+      const data = await readFile(join(JOURNALS_DIR, ".photomap-config.json"), "utf-8")
+      res.writeHead(200, { "Content-Type": "application/json" })
+      res.end(data)
+    } catch {
+      res.writeHead(200, { "Content-Type": "application/json" })
+      res.end("{}")
+    }
     return
   }
 
@@ -454,23 +476,41 @@ async function pickDir() {
   }
 }
 
-function saveAiConfig() {
-  localStorage.setItem('aiEndpoint', document.getElementById('aiEndpoint').value.trim());
-  localStorage.setItem('aiModel', document.getElementById('aiModel').value.trim());
-  localStorage.setItem('aiKey', document.getElementById('aiKey').value);
-  localStorage.setItem('aiEnabled', document.getElementById('aiToggle').checked ? '1' : '0');
+async function saveAiConfig() {
+  const data = {
+    endpoint: document.getElementById('aiEndpoint').value.trim(),
+    model: document.getElementById('aiModel').value.trim(),
+    key: document.getElementById('aiKey').value,
+    enabled: document.getElementById('aiToggle').checked,
+  }
+  localStorage.setItem('aiConfig', JSON.stringify(data))
+  try { await fetch('/save-config', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(data) }) } catch {}
 }
 
-function loadAiConfig() {
-  const ep = localStorage.getItem('aiEndpoint');
-  const model = localStorage.getItem('aiModel');
-  const key = localStorage.getItem('aiKey');
-  const enabled = localStorage.getItem('aiEnabled');
-  if (ep) document.getElementById('aiEndpoint').value = ep;
-  if (model) document.getElementById('aiModel').value = model;
-  if (key) document.getElementById('aiKey').value = key;
-  document.getElementById('aiToggle').checked = enabled === '1';
-  toggleAiFields();
+async function loadAiConfig() {
+  try {
+    const res = await fetch('/load-config')
+    const data = await res.json()
+    if (data.endpoint) {
+      document.getElementById('aiEndpoint').value = data.endpoint
+      document.getElementById('aiModel').value = data.model || ''
+      document.getElementById('aiKey').value = data.key || ''
+      document.getElementById('aiToggle').checked = data.enabled === true
+      toggleAiFields()
+      return
+    }
+  } catch {}
+  const saved = localStorage.getItem('aiConfig')
+  if (saved) {
+    try {
+      const data = JSON.parse(saved)
+      document.getElementById('aiEndpoint').value = data.endpoint || ''
+      document.getElementById('aiModel').value = data.model || ''
+      document.getElementById('aiKey').value = data.key || ''
+      document.getElementById('aiToggle').checked = data.enabled === true
+      toggleAiFields()
+    } catch {}
+  }
 }
 
 function toggleAiFields() {

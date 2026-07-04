@@ -355,7 +355,7 @@ loadJournals();
 </html>`)
 }
 
-export async function startServer(port: number) {
+export async function startServer(port: number, openBrowser = true): Promise<number> {
   const server = createServer((req, res) => {
     if (req.url === "/" || req.url === "") {
       serveHTML(res)
@@ -364,13 +364,26 @@ export async function startServer(port: number) {
     }
   })
 
-  return new Promise<void>((resolve) => {
+  return new Promise<number>((resolve) => {
     server.listen(port, () => {
-      const url = `http://localhost:${port}`
+      const addr = server.address()
+      const actualPort = typeof addr === "object" && addr ? addr.port : port
+      const url = `http://localhost:${actualPort}`
       process.stderr.write(`PhotoMap GUI: ${url}\n`)
-      const cmd = process.platform === "darwin" ? "open" : "xdg-open"
-      execSync(`${cmd} ${url}`)
-      resolve()
+      process.stdout.write(`PORT:${actualPort}\n`)
+      if (openBrowser) {
+        const cmd = process.platform === "darwin" ? "open" : "xdg-open"
+        execSync(`${cmd} ${url}`)
+      }
+      resolve(actualPort)
     })
   })
+}
+
+// Standalone entry for Electron
+const isMain = process.argv[1]?.endsWith("server.ts")
+if (isMain) {
+  const portArg = process.argv.find((a) => a.startsWith("--port="))
+  const port = portArg ? parseInt(portArg.split("=")[1]) : 0
+  startServer(port, false)
 }

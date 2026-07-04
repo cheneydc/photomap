@@ -1,5 +1,5 @@
 import { readFile, writeFile, mkdir } from "node:fs/promises"
-import { dirname, extname } from "node:path"
+import { dirname } from "node:path"
 import sharp from "sharp"
 import type { DayGroup } from "./types.js"
 
@@ -9,15 +9,14 @@ function getDayColor(index: number): string {
   return DAY_COLORS[index % DAY_COLORS.length]
 }
 
-async function imageToDataUrl(filePath: string): Promise<string> {
+async function imageSizes(filePath: string): Promise<{ thumb: string; preview: string }> {
   const buf = await readFile(filePath)
-  const resized = await sharp(buf)
-    .rotate()
-    .resize(400, 400, { fit: "inside", withoutEnlargement: true })
-    .jpeg({ quality: 80 })
-    .toBuffer()
-  const base64 = resized.toString("base64")
-  return `data:image/jpeg;base64,${base64}`
+  const thumb = await sharp(buf).rotate().resize(400, 400, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer()
+  const preview = await sharp(buf).rotate().resize(1200, 1200, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer()
+  return {
+    thumb: `data:image/jpeg;base64,${thumb.toString("base64")}`,
+    preview: `data:image/jpeg;base64,${preview.toString("base64")}`,
+  }
 }
 
 function formatTime(iso: string): string {
@@ -31,20 +30,21 @@ function formatDate(iso: string): string {
 }
 
 export async function generate(groups: DayGroup[], output: string): Promise<void> {
-  const imagePromises: Promise<string>[] = []
+  const sizePromises: Promise<{ thumb: string; preview: string }>[] = []
   for (const group of groups) {
     for (const photo of group.photos) {
-      imagePromises.push(imageToDataUrl(photo.filePath))
+      sizePromises.push(imageSizes(photo.filePath))
     }
   }
-  const imageDataUrls = await Promise.all(imagePromises)
+  const sizes = await Promise.all(sizePromises)
 
   let imgIndex = 0
   const groupsWithImages = groups.map((group) => ({
     ...group,
     photos: group.photos.map((p) => ({
       ...p,
-      _dataUrl: imageDataUrls[imgIndex++],
+      _thumbUrl: sizes[imgIndex].thumb,
+      _previewUrl: sizes[imgIndex++].preview,
     })),
   }))
 
@@ -67,7 +67,7 @@ export async function generate(groups: DayGroup[], output: string): Promise<void
                 .map(
                   (p, pi) => `
                 <div class="timeline-photo" data-day-index="${gi}" data-photo-index="${pi}">
-                  <img class="timeline-thumb" src="${p._dataUrl}" alt="${p.fileName}" loading="lazy" />
+                  <img class="timeline-thumb" src="${p._thumbUrl}" alt="${p.fileName}" loading="lazy" />
                   <div class="timeline-info">
                     <span class="timeline-time">${formatTime(p.timestamp)}</span>
                     <span class="timeline-place">${p.placeName ?? (p.hasGps ? `${p.latitude?.toFixed(4)}, ${p.longitude?.toFixed(4)}` : "Unknown Location")}</span>
@@ -87,7 +87,8 @@ export async function generate(groups: DayGroup[], output: string): Promise<void
       lng: p.longitude,
       time: formatTime(p.timestamp),
       place: p.placeName ?? (p.hasGps ? `${p.latitude?.toFixed(4)}, ${p.longitude?.toFixed(4)}` : "Unknown Location"),
-      dataUrl: p._dataUrl,
+      thumbUrl: p._thumbUrl,
+      previewUrl: p._previewUrl,
       hasGps: p.hasGps,
     })),
   }))
@@ -102,7 +103,10 @@ export async function generate(groups: DayGroup[], output: string): Promise<void
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>PhotoMap — Travel Memory Map</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"><\/script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"><\/script>
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   :root {
@@ -201,6 +205,54 @@ export async function generate(groups: DayGroup[], output: string): Promise<void
     background: var(--surface) !important; color: var(--text) !important;
     border-color: var(--border) !important;
   }
+
+  /* Lightbox */
+  #lightbox {
+    display: none; position: fixed; inset: 0; z-index: 10000;
+    background: rgba(0,0,0,0.92);
+    justify-content: center; align-items: center;
+    flex-direction: column;
+  }
+  #lightbox.open { display: flex; }
+  #lightbox-close {
+    position: absolute; top: 1rem; right: 1.5rem;
+    font-size: 2rem; color: var(--text); cursor: pointer;
+    background: none; border: none; font-family: var(--font);
+    z-index: 1; line-height: 1;
+  }
+  #lightbox-img {
+    max-width: 90vw; max-height: 80vh; object-fit: contain;
+    border-radius: 0.5rem;
+  }
+  #lightbox-info {
+    margin-top: 1rem; text-align: center;
+    color: var(--muted); font-size: 0.875rem;
+  }
+  #lightbox-info .lb-place { color: var(--text); font-weight: 600; }
+  #lightbox-prev, #lightbox-next {
+    position: absolute; top: 50%; transform: translateY(-50%);
+    font-size: 2.5rem; color: var(--text); cursor: pointer;
+    background: rgba(255,255,255,0.08); border: none;
+    width: 3rem; height: 3rem; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.2s; font-family: var(--font);
+  }
+  #lightbox-prev:hover, #lightbox-next:hover { background: rgba(255,255,255,0.15); }
+  #lightbox-prev { left: 1.5rem; }
+  #lightbox-next { right: 1.5rem; }
+  #lightbox-counter {
+    position: absolute; bottom: 1.5rem;
+    font-size: 0.75rem; color: var(--muted); font-family: var(--mono);
+  }
+
+  /* MarkerCluster overrides */
+  .marker-cluster-small { background-color: rgba(232,168,76,0.3) !important; }
+  .marker-cluster-small div { background-color: var(--accent) !important; color: #0F0F12 !important; font-weight: 700 !important; font-family: var(--mono) !important; }
+  .marker-cluster-medium { background-color: rgba(232,168,76,0.3) !important; }
+  .marker-cluster-medium div { background-color: var(--accent) !important; color: #0F0F12 !important; font-weight: 700 !important; font-family: var(--mono) !important; }
+  .marker-cluster-large { background-color: rgba(232,168,76,0.3) !important; }
+  .marker-cluster-large div { background-color: var(--accent) !important; color: #0F0F12 !important; font-weight: 700 !important; font-family: var(--mono) !important; }
+
   @media (max-width: 767px) {
     #timeline {
       position: fixed; bottom: 0; left: 0; right: 0;
@@ -223,6 +275,8 @@ export async function generate(groups: DayGroup[], output: string): Promise<void
       top: 0.75rem; left: 0.75rem; right: 0.75rem;
       transform: none; max-width: none;
     }
+    #lightbox-prev { left: 0.75rem; }
+    #lightbox-next { right: 0.75rem; }
   }
   @media (min-width: 768px) {
     #timeline-handle { display: none; }
@@ -248,6 +302,18 @@ export async function generate(groups: DayGroup[], output: string): Promise<void
   ${dayButtons}
 </div>
 
+<div id="lightbox">
+  <button id="lightbox-close">&#10005;</button>
+  <button id="lightbox-prev">&#8249;</button>
+  <button id="lightbox-next">&#8250;</button>
+  <img id="lightbox-img" src="" alt="" />
+  <div id="lightbox-info">
+    <div class="lb-place"></div>
+    <div class="lb-time"></div>
+  </div>
+  <div id="lightbox-counter"></div>
+</div>
+
 <script>
 (function() {
   const PHOTO_DATA = ${JSON.stringify(photoData)};
@@ -262,20 +328,32 @@ export async function generate(groups: DayGroup[], output: string): Promise<void
     maxZoom: 19,
   }).addTo(map);
 
+  const clusterGroup = L.markerClusterGroup({
+    chunkedLoading: true,
+    maxClusterRadius: 50,
+    spiderfyOnMaxZoom: true,
+    showCoverageOnHover: false,
+    zoomToBoundsOnClick: true,
+  });
+
+  const allMarkers = [];
+
   PHOTO_DATA.forEach((day, di) => {
     const color = DAY_COLORS[di % DAY_COLORS.length];
 
-    day.photos.forEach((photo) => {
+    day.photos.forEach((photo, pi) => {
       if (!photo.hasGps || photo.lat == null || photo.lng == null) return;
 
       const icon = L.divIcon({
         className: '',
-        html: '<div style="width:40px;height:40px;border-radius:50%;overflow:hidden;border:2px solid ' + color + ';box-shadow:0 2px 8px rgba(0,0,0,0.3)"><img src="' + photo.dataUrl + '" style="width:100%;height:100%;object-fit:cover" /></div>',
+        html: '<div style="width:40px;height:40px;border-radius:50%;overflow:hidden;border:2px solid ' + color + ';box-shadow:0 2px 8px rgba(0,0,0,0.3)"><img src="' + photo.thumbUrl + '" style="width:100%;height:100%;object-fit:cover" /></div>',
         iconSize: [40, 40],
         iconAnchor: [20, 20],
       });
 
-      const marker = L.marker([photo.lat, photo.lng], { icon }).addTo(map);
+      const marker = L.marker([photo.lat, photo.lng], { icon });
+      marker._dayIndex = di;
+      marker._photoIndex = pi;
 
       marker.on('click', function() {
         L.popup({
@@ -284,13 +362,27 @@ export async function generate(groups: DayGroup[], output: string): Promise<void
           className: 'photo-popup',
         }).setLatLng([photo.lat, photo.lng])
           .setContent(
-            '<img class="popup-image" src="' + photo.dataUrl + '" />' +
+            '<img class="popup-image" src="' + photo.thumbUrl + '" data-di="' + di + '" data-pi="' + pi + '" />' +
             '<div class="popup-body">' +
             '<div class="popup-time">' + day.date + ' · ' + photo.time + '</div>' +
             '<div class="popup-place">' + photo.place + '</div>' +
             '</div>'
           ).openOn(map);
+
+        setTimeout(function() {
+          var img = document.querySelector('.leaflet-popup .popup-image');
+          if (img) {
+            img.addEventListener('click', function(e) {
+              var d = parseInt(e.target.dataset.di);
+              var p = parseInt(e.target.dataset.pi);
+              openLightbox(d, p);
+            });
+          }
+        }, 50);
       });
+
+      allMarkers.push(marker);
+      clusterGroup.addLayer(marker);
     });
 
     if (day.route && day.route.length >= 2) {
@@ -303,6 +395,8 @@ export async function generate(groups: DayGroup[], output: string): Promise<void
       }).addTo(map);
     }
   });
+
+  map.addLayer(clusterGroup);
 
   function focusDay(di) {
     const day = PHOTO_DATA[di];
@@ -330,17 +424,76 @@ export async function generate(groups: DayGroup[], output: string): Promise<void
     el.addEventListener('click', function() {
       const di = parseInt(el.dataset.dayIndex);
       const pi = parseInt(el.dataset.photoIndex);
-      const photo = PHOTO_DATA[di].photos[pi];
-      if (photo.hasGps && photo.lat != null && photo.lng != null) {
-        focusDay(di);
-        setTimeout(function() {
-          map.setView([photo.lat, photo.lng], Math.max(map.getZoom(), 14), { animate: true, duration: 0.5 });
-        }, 1600);
-      }
+      openLightbox(di, pi);
     });
   });
 
   document.querySelectorAll('.day-btn')[0]?.click();
+
+  /* Lightbox */
+  var lb = document.getElementById('lightbox');
+  var lbImg = document.getElementById('lightbox-img');
+  var lbPlace = document.querySelector('#lightbox-info .lb-place');
+  var lbTime = document.querySelector('#lightbox-info .lb-time');
+  var lbCounter = document.getElementById('lightbox-counter');
+  var lbClose = document.getElementById('lightbox-close');
+  var lbPrev = document.getElementById('lightbox-prev');
+  var lbNext = document.getElementById('lightbox-next');
+
+  var lbDayIndex = 0;
+  var lbPhotoIndex = 0;
+
+  function openLightbox(di, pi) {
+    lbDayIndex = di;
+    lbPhotoIndex = pi;
+    updateLightbox();
+    lb.classList.add('open');
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeLightbox() {
+    lb.classList.remove('open');
+    document.body.style.overflow = '';
+  }
+
+  function updateLightbox() {
+    var day = PHOTO_DATA[lbDayIndex];
+    var photo = day.photos[lbPhotoIndex];
+    lbImg.src = photo.previewUrl;
+    lbPlace.textContent = photo.place;
+    lbTime.textContent = day.date + ' · ' + photo.time;
+    lbCounter.textContent = (lbPhotoIndex + 1) + ' / ' + day.photos.length;
+    lbPrev.style.display = lbPhotoIndex > 0 ? '' : 'none';
+    lbNext.style.display = lbPhotoIndex < day.photos.length - 1 ? '' : 'none';
+  }
+
+  function prevPhoto() {
+    var day = PHOTO_DATA[lbDayIndex];
+    if (lbPhotoIndex > 0) {
+      lbPhotoIndex--;
+      updateLightbox();
+    }
+  }
+
+  function nextPhoto() {
+    var day = PHOTO_DATA[lbDayIndex];
+    if (lbPhotoIndex < day.photos.length - 1) {
+      lbPhotoIndex++;
+      updateLightbox();
+    }
+  }
+
+  lbClose.addEventListener('click', closeLightbox);
+  lb.addEventListener('click', function(e) { if (e.target === lb) closeLightbox(); });
+  lbPrev.addEventListener('click', prevPhoto);
+  lbNext.addEventListener('click', nextPhoto);
+
+  document.addEventListener('keydown', function(e) {
+    if (!lb.classList.contains('open')) return;
+    if (e.key === 'Escape') closeLightbox();
+    if (e.key === 'ArrowLeft') prevPhoto();
+    if (e.key === 'ArrowRight') nextPhoto();
+  });
 })();
 <\/script>
 </body>

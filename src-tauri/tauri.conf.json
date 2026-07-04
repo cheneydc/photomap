@@ -25,8 +25,7 @@
       "icons/icon.icns"
     ],
     "resources": {
-      "../server-dist/": "server-dist/",
-      "../src-tauri/pick-dir": "pick-dir"
+      "../server-dist/": "server-dist/"
     }
   }
 }
